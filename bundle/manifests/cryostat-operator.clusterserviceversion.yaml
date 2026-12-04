@@ -41,8 +41,8 @@ metadata:
       ]
     capabilities: Seamless Upgrades
     categories: Monitoring, Developer Tools
-    containerImage: quay.io/cryostat/cryostat-operator:4.3.0-dev
-    createdAt: "2026-12-04T19:00:46Z"
+    containerImage: quay.io/cryostat/cryostat-operator:4.3.0
+    createdAt: "2026-12-04T21:21:19Z"
     description: JVM monitoring and profiling tool
     operatorframework.io/initialization-resource: |-
       {
