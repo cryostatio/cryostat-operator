@@ -388,7 +388,71 @@ var _ = Describe("CryostatValidator", func() {
 		})
 	})
 
+	Context("user sets a custom Route host (externalHost)", func() {
+		var cr *model.CryostatInstance
+		var sa *corev1.ServiceAccount
+		var saClient ctrlclient.Client
+		host := "custom.example.com"
+
+		BeforeEach(func() {
+			cr = t.NewCryostat()
+			// Narrow the target namespaces to the single namespace the test SA
+			// is authorized in, so the targetNamespaces check passes and only
+			// the custom-host check can cause a denial.
+			cr.Spec.TargetNamespaces = []string{t.Namespace}
+			cr.Spec.NetworkOptions = &operatorv1beta2.NetworkConfigurationList{
+				CoreConfig: &operatorv1beta2.NetworkConfiguration{
+					ExternalHost: &host,
+				},
+			}
+			sa = t.NewWebhookTestServiceAccount()
+			t.objs = append(t.objs,
+				sa,
+				t.NewWebhookTestRoleBinding(t.Namespace),
+			)
+		})
+
+		JustBeforeEach(func() {
+			config := rest.CopyConfig(cfg)
+			config.Impersonate = rest.ImpersonationConfig{
+				UserName: fmt.Sprintf("system:serviceaccount:%s:%s", sa.Namespace, sa.Name),
+			}
+			client, err := ctrlclient.New(config, ctrlclient.Options{Scheme: k8sScheme})
+			Expect(err).ToNot(HaveOccurred())
+			saClient = client
+		})
+
+		Context("without routes/custom-host permission", func() {
+			BeforeEach(func() {
+				t.objs = append(t.objs, t.NewWebhookTestRole(t.Namespace))
+			})
+
+			It("should deny the request", func() {
+				err := saClient.Create(ctx, cr.Object)
+				Expect(err).To(HaveOccurred())
+				expectErrCustomHostNotPermitted(err, "create", t.Namespace)
+			})
+		})
+
+		Context("with routes/custom-host permission", func() {
+			BeforeEach(func() {
+				t.objs = append(t.objs, t.NewWebhookTestRoleWithCustomHost(t.Namespace))
+			})
+
+			It("should allow the request", func() {
+				err := saClient.Create(ctx, cr.Object)
+				Expect(err).ToNot(HaveOccurred())
+			})
+		})
+	})
+
 })
+
+func expectErrCustomHostNotPermitted(actual error, op string, namespace string) {
+	expectedErr := webhook.NewErrCustomHostNotPermitted(op, namespace)
+	Expect(kerrors.IsForbidden(actual)).To(BeTrue(), "expected Forbidden API error")
+	Expect(actual.Error()).To(ContainSubstring(expectedErr.Error()))
+}
 
 func expectErrNotPermitted(actual error, op string, namespace string) {
 	expectedErr := webhook.NewErrNotPermitted(op, namespace)

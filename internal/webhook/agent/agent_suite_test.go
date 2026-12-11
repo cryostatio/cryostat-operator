@@ -111,7 +111,7 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	err = webhook.SetupWebhookWithManager(mgr)
+	err = webhook.SetupWebhookWithManager(mgr, true)
 	Expect(err).NotTo(HaveOccurred())
 
 	agentWebhookConfig = &agent.AgentWebhookConfig{

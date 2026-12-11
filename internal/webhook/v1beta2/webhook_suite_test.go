@@ -108,7 +108,9 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	err = webhook.SetupWebhookWithManager(mgr)
+	// Run the validator as if on OpenShift so the custom Route host
+	// (externalHost) permission check is exercised by the test suite.
+	err = webhook.SetupWebhookWithManager(mgr, true)
 	Expect(err).NotTo(HaveOccurred())
 
 	// +kubebuilder:scaffold:webhook
