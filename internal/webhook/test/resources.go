@@ -51,6 +51,19 @@ func (r *WebhookTestResources) NewWebhookTestRole(namespace string) *rbacv1.Role
 	}
 }
 
+// NewWebhookTestRoleWithCustomHost is like NewWebhookTestRole but additionally
+// grants permission to create routes/custom-host, which is required to set a
+// custom Route host via spec.networkOptions.coreConfig.externalHost.
+func (r *WebhookTestResources) NewWebhookTestRoleWithCustomHost(namespace string) *rbacv1.Role {
+	role := r.NewWebhookTestRole(namespace)
+	role.Rules = append(role.Rules, rbacv1.PolicyRule{
+		APIGroups: []string{"route.openshift.io"},
+		Verbs:     []string{"create"},
+		Resources: []string{"routes/custom-host"},
+	})
+	return role
+}
+
 func (r *WebhookTestResources) NewWebhookTestRoleBinding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{
