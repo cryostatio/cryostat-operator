@@ -362,7 +362,7 @@ func main() {
 	}
 	// nolint:goconst
 	if os.Getenv("ENABLE_WEBHOOKS") != "false" {
-		if err = webhook.SetupWebhookWithManager(mgr); err != nil {
+		if err = webhook.SetupWebhookWithManager(mgr, openShift); err != nil {
 			setupLog.Error(err, "unable to create webhook", "webhook", "Cryostat")
 			os.Exit(1)
 		}
