@@ -40,8 +40,9 @@ var (
 )
 
 type cryostatValidator struct {
-	client client.Client
-	log    *logr.Logger
+	client      client.Client
+	log         *logr.Logger
+	isOpenShift bool
 }
 
 var _ admission.Validator[*operatorv1beta2.Cryostat] = &cryostatValidator{}
@@ -91,6 +92,29 @@ func (e *ErrNotPermitted) Error() string {
 
 var _ error = &ErrNotPermitted{}
 
+// ErrCustomHostNotPermitted is returned when a user sets a custom Route host
+// (spec.networkOptions.coreConfig.externalHost) without holding the privilege
+// the operator would exercise on their behalf to claim it.
+type ErrCustomHostNotPermitted struct {
+	operation string
+	namespace string
+}
+
+func NewErrCustomHostNotPermitted(operation string, namespace string) *ErrCustomHostNotPermitted {
+	return &ErrCustomHostNotPermitted{
+		operation: operation,
+		namespace: namespace,
+	}
+}
+
+func (e *ErrCustomHostNotPermitted) Error() string {
+	return fmt.Sprintf("unable to %s Cryostat: user is not permitted to set a custom Route host "+
+		"(spec.networkOptions.coreConfig.externalHost) in namespace %s; this requires permission to "+
+		"create routes/custom-host", e.operation, e.namespace)
+}
+
+var _ error = &ErrCustomHostNotPermitted{}
+
 func (r *cryostatValidator) validate(ctx context.Context, cr *operatorv1beta2.Cryostat, op string) (admission.Warnings, error) {
 	r.log.Info(fmt.Sprintf("validate %s", op), "name", cr.Name, "namespace", cr.Namespace)
 
@@ -111,33 +135,72 @@ func (r *cryostatValidator) validate(ctx context.Context, cr *operatorv1beta2.Cr
 	// Check that for each target namespace, the user has permissions
 	// to create a Cryostat CR in that namespace
 	for _, namespace := range cr.Spec.TargetNamespaces {
-		sar := &authzv1.SubjectAccessReview{
-			Spec: authzv1.SubjectAccessReviewSpec{
-				User:   userInfo.Username,
-				Groups: userInfo.Groups,
-				UID:    userInfo.UID,
-				Extra:  translateExtra(userInfo.Extra),
-				ResourceAttributes: &authzv1.ResourceAttributes{
-					Namespace: namespace,
-					Verb:      "create",
-					Group:     operatorv1beta2.GroupVersion.Group,
-					Version:   operatorv1beta2.GroupVersion.Version,
-					Resource:  "cryostats",
-				},
-			},
-		}
-
-		err := r.client.Create(ctx, sar)
+		allowed, err := r.checkAccess(ctx, userInfo, &authzv1.ResourceAttributes{
+			Namespace: namespace,
+			Verb:      "create",
+			Group:     operatorv1beta2.GroupVersion.Group,
+			Version:   operatorv1beta2.GroupVersion.Version,
+			Resource:  "cryostats",
+		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to check permissions: %w", err)
 		}
-
-		if !sar.Status.Allowed {
+		if !allowed {
 			return nil, NewErrNotPermitted(op, namespace)
 		}
 	}
 
+	// On OpenShift, a custom Route host (spec.networkOptions.coreConfig.externalHost)
+	// is written verbatim into the Route's host by the operator using its own
+	// cluster-wide routes/custom-host privilege. Claiming an arbitrary host
+	// normally requires the create routes/custom-host permission, so verify the
+	// requesting user holds it in the CR's namespace before honoring the field.
+	// On Kubernetes this field is ignored (hosts are set via ingressSpec, which
+	// the operator does not create with elevated privilege), so no check is needed.
+	if r.isOpenShift && hasCustomHost(cr) {
+		allowed, err := r.checkAccess(ctx, userInfo, &authzv1.ResourceAttributes{
+			Namespace:   cr.Namespace,
+			Verb:        "create",
+			Group:       "route.openshift.io",
+			Resource:    "routes",
+			Subresource: "custom-host",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to check permissions: %w", err)
+		}
+		if !allowed {
+			return nil, NewErrCustomHostNotPermitted(op, cr.Namespace)
+		}
+	}
+
 	return nil, nil
+}
+
+// hasCustomHost reports whether the Cryostat requests a custom Route host via
+// spec.networkOptions.coreConfig.externalHost.
+func hasCustomHost(cr *operatorv1beta2.Cryostat) bool {
+	return cr.Spec.NetworkOptions != nil &&
+		cr.Spec.NetworkOptions.CoreConfig != nil &&
+		cr.Spec.NetworkOptions.CoreConfig.ExternalHost != nil
+}
+
+// checkAccess issues a SubjectAccessReview for the given user against the
+// provided resource attributes and reports whether the request is allowed.
+func (r *cryostatValidator) checkAccess(ctx context.Context, userInfo authnv1.UserInfo,
+	attrs *authzv1.ResourceAttributes) (bool, error) {
+	sar := &authzv1.SubjectAccessReview{
+		Spec: authzv1.SubjectAccessReviewSpec{
+			User:               userInfo.Username,
+			Groups:             userInfo.Groups,
+			UID:                userInfo.UID,
+			Extra:              translateExtra(userInfo.Extra),
+			ResourceAttributes: attrs,
+		},
+	}
+	if err := r.client.Create(ctx, sar); err != nil {
+		return false, err
+	}
+	return sar.Status.Allowed, nil
 }
 
 func validateAuthorizationOptions(authz *operatorv1beta2.AuthorizationOptions) field.ErrorList {
