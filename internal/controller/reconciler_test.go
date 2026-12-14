@@ -511,40 +511,20 @@ func (c *controllerTest) commonTests() {
 				})
 			})
 		})
-		Context("with an existing Cluster Role Binding", func() {
+		Context("with an existing legacy custom-role Cluster Role Binding", func() {
 			var cr *model.CryostatInstance
-			var oldBinding *rbacv1.ClusterRoleBinding
 			BeforeEach(func() {
 				cr = t.NewCryostat()
-				oldBinding = t.OtherClusterRoleBinding()
-				t.objs = append(t.objs, cr.Object, oldBinding)
+				// A ClusterRoleBinding with the operator's cluster-unique name,
+				// left over from an older version that bound the operand SA to the
+				// custom cryostat-operator-cryostat role.
+				t.objs = append(t.objs, cr.Object, t.OtherClusterRoleBinding())
 			})
 			JustBeforeEach(func() {
 				t.reconcileCryostatFully()
 			})
-			It("should update the Cluster Role Binding", func() {
-				expected := t.NewClusterRoleBinding()
-				binding := &rbacv1.ClusterRoleBinding{}
-				err := t.Client.Get(context.Background(), types.NamespacedName{
-					Name: expected.Name,
-				}, binding)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Labels and annotations are unaffected
-				Expect(binding.Labels).To(Equal(oldBinding.Labels))
-				Expect(binding.Annotations).To(Equal(oldBinding.Annotations))
-
-				// Subjects and RoleRef should be fully replaced
-				Expect(binding.Subjects).To(Equal(expected.Subjects))
-				Expect(binding.RoleRef).To(Equal(expected.RoleRef))
-			})
-			Context("with a different roleRef", func() {
-				BeforeEach(func() {
-					oldBinding.RoleRef = t.OtherRoleRef()
-				})
-				It("should delete and re-create the Cluster Role Binding", func() {
-					t.expectRBAC()
-				})
+			It("should delete it and bind the operand ServiceAccount to system:auth-delegator", func() {
+				t.expectRBAC()
 			})
 		})
 		Context("with an existing Database Secret", func() {
@@ -1743,9 +1723,11 @@ func (c *controllerTest) commonTests() {
 			})
 			Context("ClusterRoleBinding does not exist", func() {
 				JustBeforeEach(func() {
-					err := t.Client.Delete(context.Background(), t.NewClusterRoleBinding())
-					Expect(err).ToNot(HaveOccurred())
-					err = t.Client.Delete(context.Background(), t.NewAuthDelegatorClusterRoleBinding())
+					// This runs on OpenShift, where reconcile creates the
+					// auth-delegator ClusterRoleBinding and never creates the legacy
+					// one. Delete the auth-delegator binding so the finalizer runs
+					// with no operand ClusterRoleBinding present.
+					err := t.Client.Delete(context.Background(), t.NewAuthDelegatorClusterRoleBinding())
 					Expect(err).ToNot(HaveOccurred())
 					t.reconcileDeletedCryostat()
 				})
@@ -2981,7 +2963,7 @@ func (c *controllerTest) commonTests() {
 				})
 			})
 		})
-		Context("auth-delegator ClusterRoleBinding lifecycle", func() {
+		Context("auth-delegator ClusterRoleBinding by auth mode", func() {
 			Context("with OpenShift SSO disabled", func() {
 				BeforeEach(func() {
 					cr := t.NewCryostat()
@@ -2991,8 +2973,8 @@ func (c *controllerTest) commonTests() {
 				JustBeforeEach(func() {
 					t.reconcileCryostatFully()
 				})
-				It("should not create the auth-delegator ClusterRoleBinding", func() {
-					t.checkAuthDelegatorClusterRoleBindingDeleted()
+				It("should still bind the operand ServiceAccount to system:auth-delegator", func() {
+					t.checkAuthDelegatorClusterRoleBindingExists()
 				})
 			})
 			Context("with Basic authentication enabled", func() {
@@ -3012,74 +2994,8 @@ func (c *controllerTest) commonTests() {
 				JustBeforeEach(func() {
 					t.reconcileCryostatFully()
 				})
-				It("should not create the auth-delegator ClusterRoleBinding", func() {
-					t.checkAuthDelegatorClusterRoleBindingDeleted()
-				})
-			})
-			Context("transitioning from default to Basic authentication", func() {
-				BeforeEach(func() {
-					t.objs = append(t.objs, t.NewCryostat().Object)
-				})
-				JustBeforeEach(func() {
-					t.reconcileCryostatFully()
-				})
-				It("should create and then remove the auth-delegator ClusterRoleBinding", func() {
-					authDelegator := &rbacv1.ClusterRoleBinding{}
-					err := t.Client.Get(context.Background(),
-						types.NamespacedName{Name: t.NewAuthDelegatorClusterRoleBinding().Name}, authDelegator)
-					Expect(err).ToNot(HaveOccurred())
-
-					err = t.Client.Create(context.Background(), &corev1.Secret{
-						ObjectMeta: metav1.ObjectMeta{
-							Name:      testHTPasswdSecretName,
-							Namespace: t.Namespace,
-						},
-						Data: map[string][]byte{
-							testHTPasswdFilename: []byte("testuser:$apr1$test"),
-						},
-					})
-					Expect(err).ToNot(HaveOccurred())
-
-					cr := t.getCryostatInstance()
-					setBasicAuth(cr, testHTPasswdSecretName, testHTPasswdFilename)
-					t.updateCryostatInstance(cr)
-					t.reconcileCryostatFully()
-
-					t.checkAuthDelegatorClusterRoleBindingDeleted()
-				})
-			})
-			Context("transitioning from Basic authentication to default", func() {
-				BeforeEach(func() {
-					cr := t.NewCryostat()
-					setBasicAuth(cr, testHTPasswdSecretName, testHTPasswdFilename)
-					t.objs = append(t.objs, cr.Object, &corev1.Secret{
-						ObjectMeta: metav1.ObjectMeta{
-							Name:      testHTPasswdSecretName,
-							Namespace: t.Namespace,
-						},
-						Data: map[string][]byte{
-							testHTPasswdFilename: []byte("testuser:$apr1$test"),
-						},
-					})
-				})
-				JustBeforeEach(func() {
-					t.reconcileCryostatFully()
-				})
-				It("should create the auth-delegator ClusterRoleBinding after removing Basic auth", func() {
-					t.checkAuthDelegatorClusterRoleBindingDeleted()
-
-					cr := t.getCryostatInstance()
-					cr.Spec.AuthorizationOptions.BasicAuth = nil
-					t.updateCryostatInstance(cr)
-					t.reconcileCryostatFully()
-
-					expected := t.NewAuthDelegatorClusterRoleBinding()
-					authDelegator := &rbacv1.ClusterRoleBinding{}
-					err := t.Client.Get(context.Background(),
-						types.NamespacedName{Name: expected.Name}, authDelegator)
-					Expect(err).ToNot(HaveOccurred())
-					Expect(authDelegator.Subjects).To(Equal(expected.Subjects))
-					Expect(authDelegator.RoleRef).To(Equal(expected.RoleRef))
+				It("should still bind the operand ServiceAccount to system:auth-delegator", func() {
+					t.checkAuthDelegatorClusterRoleBindingExists()
 				})
 			})
 		})
@@ -4044,23 +3960,14 @@ func (c *controllerTest) kubernetesTests() {
 				oldBinding = t.OtherClusterRoleBinding()
 				t.objs = append(t.objs, cr.Object, oldBinding)
 			})
-			It("should update the Cluster Role Binding", func() {
+			It("should delete the Cluster Role Binding", func() {
 				t.reconcileCryostatFully()
 
-				expected := t.NewClusterRoleBinding()
-				binding := &rbacv1.ClusterRoleBinding{}
-				err := t.Client.Get(context.Background(), types.NamespacedName{
-					Name: expected.Name,
-				}, binding)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Labels and annotations are unaffected
-				Expect(binding.Labels).To(Equal(oldBinding.Labels))
-				Expect(binding.Annotations).To(Equal(oldBinding.Annotations))
-
-				// Subjects and RoleRef should be fully replaced
-				Expect(binding.Subjects).To(Equal(expected.Subjects))
-				Expect(binding.RoleRef).To(Equal(expected.RoleRef))
+				// On Kubernetes the operand ServiceAccount does not need
+				// system:auth-delegator (the oauth2-proxy performs no TokenReview
+				// or SubjectAccessReview against the cluster API), so the operator
+				// removes any existing cluster-wide binding.
+				t.checkClusterRoleBindingDeleted()
 			})
 		})
 		Context("with additional label and annotation", func() {
@@ -4264,48 +4171,33 @@ func (t *cryostatTestInput) expectRBAC() {
 		Expect(binding.RoleRef).To(Equal(expectedBinding.RoleRef))
 	}
 
-	expectedClusterBinding := t.NewClusterRoleBinding()
-	clusterBinding := &rbacv1.ClusterRoleBinding{}
-	err = t.Client.Get(context.Background(), types.NamespacedName{Name: expectedClusterBinding.Name}, clusterBinding)
-	Expect(err).ToNot(HaveOccurred())
-	Expect(clusterBinding.GetName()).To(Equal(expectedClusterBinding.GetName()))
-	Expect(clusterBinding.GetNamespace()).To(Equal(expectedClusterBinding.GetNamespace()))
-	Expect(clusterBinding.GetLabels()).To(Equal(expectedClusterBinding.GetLabels()))
-	Expect(clusterBinding.GetAnnotations()).To(Equal(expectedClusterBinding.GetAnnotations()))
-	Expect(clusterBinding.Subjects).To(Equal(expectedClusterBinding.Subjects))
-	Expect(clusterBinding.RoleRef).To(Equal(expectedClusterBinding.RoleRef))
-
-	if t.expectAuthDelegator() {
-		expectedAuthDelegator := t.NewAuthDelegatorClusterRoleBinding()
-		authDelegator := &rbacv1.ClusterRoleBinding{}
-		err = t.Client.Get(context.Background(), types.NamespacedName{Name: expectedAuthDelegator.Name}, authDelegator)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(authDelegator.GetName()).To(Equal(expectedAuthDelegator.GetName()))
-		Expect(authDelegator.Subjects).To(Equal(expectedAuthDelegator.Subjects))
-		Expect(authDelegator.RoleRef).To(Equal(expectedAuthDelegator.RoleRef))
+	// The operand ServiceAccount is bound to the built-in system:auth-delegator
+	// ClusterRole (via the auth-delegator ClusterRoleBinding), but only on
+	// OpenShift, where the OpenShift OAuth proxy delegates authentication and
+	// authorization to the API server. On plain Kubernetes the oauth2-proxy makes
+	// no such calls, so no binding is created.
+	if t.OpenShift {
+		t.checkAuthDelegatorClusterRoleBindingExists()
 	} else {
 		t.checkAuthDelegatorClusterRoleBindingDeleted()
 	}
+
+	// The custom-role ClusterRoleBinding created by older operator versions
+	// (which bound the operand SA to the now-removed cryostat-operator-cryostat
+	// role) is obsolete and must always be cleaned up.
+	legacyBinding := &rbacv1.ClusterRoleBinding{}
+	err = t.Client.Get(context.Background(), types.NamespacedName{Name: t.NewLegacyClusterRoleBinding().Name}, legacyBinding)
+	Expect(kerrors.IsNotFound(err)).To(BeTrue())
 }
 
-func (t *cryostatTestInput) expectAuthDelegator() bool {
-	if !t.OpenShift {
-		return false
-	}
-	cr := t.getCryostatInstance()
-	if cr.Spec.AuthorizationOptions != nil {
-		if cr.Spec.AuthorizationOptions.OpenShiftSSO != nil &&
-			cr.Spec.AuthorizationOptions.OpenShiftSSO.Disable != nil &&
-			*cr.Spec.AuthorizationOptions.OpenShiftSSO.Disable {
-			return false
-		}
-		if cr.Spec.AuthorizationOptions.BasicAuth != nil &&
-			cr.Spec.AuthorizationOptions.BasicAuth.SecretName != nil &&
-			cr.Spec.AuthorizationOptions.BasicAuth.Filename != nil {
-			return false
-		}
-	}
-	return true
+func (t *cryostatTestInput) checkAuthDelegatorClusterRoleBindingExists() {
+	expected := t.NewAuthDelegatorClusterRoleBinding()
+	authDelegator := &rbacv1.ClusterRoleBinding{}
+	err := t.Client.Get(context.Background(), types.NamespacedName{Name: expected.Name}, authDelegator)
+	Expect(err).ToNot(HaveOccurred())
+	Expect(authDelegator.GetName()).To(Equal(expected.GetName()))
+	Expect(authDelegator.Subjects).To(Equal(expected.Subjects))
+	Expect(authDelegator.RoleRef).To(Equal(expected.RoleRef))
 }
 
 func (t *cryostatTestInput) checkAuthDelegatorClusterRoleBindingDeleted() {
@@ -4316,7 +4208,7 @@ func (t *cryostatTestInput) checkAuthDelegatorClusterRoleBindingDeleted() {
 
 func (t *cryostatTestInput) checkClusterRoleBindingDeleted() {
 	clusterBinding := &rbacv1.ClusterRoleBinding{}
-	err := t.Client.Get(context.Background(), types.NamespacedName{Name: t.NewClusterRoleBinding().Name}, clusterBinding)
+	err := t.Client.Get(context.Background(), types.NamespacedName{Name: t.NewLegacyClusterRoleBinding().Name}, clusterBinding)
 	Expect(kerrors.IsNotFound(err)).To(BeTrue())
 
 	t.checkAuthDelegatorClusterRoleBindingDeleted()
