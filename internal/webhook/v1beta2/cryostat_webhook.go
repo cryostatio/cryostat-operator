@@ -28,11 +28,12 @@ var cryostatlog = logf.Log.WithName("cryostat-resource")
 // +kubebuilder:webhook:path=/mutate-operator-cryostat-io-v1beta2-cryostat,mutating=true,failurePolicy=fail,sideEffects=None,groups=operator.cryostat.io,resources=cryostats,verbs=create;update,versions=v1beta2,name=mcryostat.kb.io,admissionReviewVersions=v1
 // +kubebuilder:webhook:path=/validate-operator-cryostat-io-v1beta2-cryostat,mutating=false,failurePolicy=fail,sideEffects=None,groups=operator.cryostat.io,resources=cryostats,verbs=create;update,versions=v1beta2,name=vcryostat.kb.io,admissionReviewVersions=v1
 
-func SetupWebhookWithManager(mgr ctrl.Manager) error {
+func SetupWebhookWithManager(mgr ctrl.Manager, isOpenShift bool) error {
 	return ctrl.NewWebhookManagedBy(mgr, &operatorv1beta2.Cryostat{}).
 		WithValidator(&cryostatValidator{
-			client: mgr.GetClient(),
-			log:    &cryostatlog,
+			client:      mgr.GetClient(),
+			log:         &cryostatlog,
+			isOpenShift: isOpenShift,
 		}).
 		WithDefaulter(&cryostatDefaulter{
 			log: &cryostatlog,
