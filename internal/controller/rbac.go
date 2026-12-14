@@ -49,11 +49,16 @@ func (r *Reconciler) reconcileRBAC(ctx context.Context, cr *model.CryostatInstan
 	if err != nil {
 		return err
 	}
-	err = r.reconcileClusterRoleBinding(ctx, cr)
+	err = r.reconcileAuthDelegatorClusterRoleBinding(ctx, cr)
 	if err != nil {
 		return err
 	}
-	err = r.reconcileAuthDelegatorClusterRoleBinding(ctx, cr)
+	// Older operator versions bound the operand ServiceAccount to a custom
+	// "cryostat-operator-cryostat" ClusterRole via this second ClusterRoleBinding.
+	// That role has been removed in favor of the built-in system:auth-delegator
+	// role (see reconcileAuthDelegatorClusterRoleBinding). Delete the obsolete
+	// binding if present so upgrades do not leave an orphan behind.
+	err = r.deleteClusterRoleBinding(ctx, r.newLegacyClusterRoleBinding(cr))
 	if err != nil {
 		return err
 	}
@@ -61,7 +66,7 @@ func (r *Reconciler) reconcileRBAC(ctx context.Context, cr *model.CryostatInstan
 }
 
 func (r *Reconciler) finalizeRBAC(ctx context.Context, cr *model.CryostatInstance) error {
-	err := r.deleteClusterRoleBinding(ctx, r.newClusterRoleBinding(cr))
+	err := r.deleteClusterRoleBinding(ctx, r.newLegacyClusterRoleBinding(cr))
 	if err != nil {
 		return err
 	}
@@ -179,7 +184,12 @@ func (r *Reconciler) finalizeRoleBindings(ctx context.Context, cr *model.Cryosta
 	return nil
 }
 
-func (r *Reconciler) newClusterRoleBinding(cr *model.CryostatInstance) *rbacv1.ClusterRoleBinding {
+// newLegacyClusterRoleBinding returns the obsolete ClusterRoleBinding that older
+// operator versions used to bind the operand ServiceAccount to the removed
+// custom cryostat-operator-cryostat ClusterRole. It is retained only so the
+// binding can be deleted on reconcile and uninstall; the operand SA is now bound
+// to system:auth-delegator via newAuthDelegatorClusterRoleBinding instead.
+func (r *Reconciler) newLegacyClusterRoleBinding(cr *model.CryostatInstance) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: common.ClusterUniqueName(r.gvk, cr.Name, cr.InstallNamespace),
@@ -187,28 +197,12 @@ func (r *Reconciler) newClusterRoleBinding(cr *model.CryostatInstance) *rbacv1.C
 	}
 }
 
-const clusterRoleName = "cryostat-operator-cryostat"
-
-func (r *Reconciler) reconcileClusterRoleBinding(ctx context.Context, cr *model.CryostatInstance) error {
-	binding := r.newClusterRoleBinding(cr)
-
-	sa := newServiceAccount(cr)
-	subjects := []rbacv1.Subject{
-		{
-			Kind:      rbacv1.ServiceAccountKind,
-			Name:      sa.Name,
-			Namespace: sa.Namespace,
-		},
-	}
-
-	roleRef := &rbacv1.RoleRef{
-		APIGroup: rbacv1.GroupName,
-		Kind:     clusterRoleKind,
-		Name:     clusterRoleName,
-	}
-
-	return r.createOrUpdateClusterRoleBinding(ctx, binding, cr.Object, subjects, roleRef)
-}
+// authDelegatorClusterRoleName is the built-in Kubernetes ClusterRole that
+// grants create on tokenreviews and subjectaccessreviews, which the operand's
+// auth proxy uses to delegate authentication and authorization to the API
+// server. It is created and reconciled by the API server itself, so its
+// contents cannot drift or be broadened by the operator.
+const authDelegatorClusterRoleName = "system:auth-delegator"
 
 func (r *Reconciler) newAuthDelegatorClusterRoleBinding(cr *model.CryostatInstance) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
@@ -221,7 +215,12 @@ func (r *Reconciler) newAuthDelegatorClusterRoleBinding(cr *model.CryostatInstan
 func (r *Reconciler) reconcileAuthDelegatorClusterRoleBinding(ctx context.Context, cr *model.CryostatInstance) error {
 	binding := r.newAuthDelegatorClusterRoleBinding(cr)
 
-	if !r.IsOpenShift || isOpenShiftSSODisabled(cr) || isBasicAuthEnabled(cr) {
+	// These permissions (TokenReview/SubjectAccessReview create) are only used by
+	// the OpenShift OAuth proxy sidecar, which runs with --openshift-delegate-urls
+	// and --openshift-sar in every OpenShift auth mode. On plain Kubernetes the
+	// oauth2-proxy makes no such calls, so the operand ServiceAccount does not
+	// need system:auth-delegator there.
+	if !r.IsOpenShift {
 		return r.deleteClusterRoleBinding(ctx, binding)
 	}
 
@@ -237,24 +236,10 @@ func (r *Reconciler) reconcileAuthDelegatorClusterRoleBinding(ctx context.Contex
 	roleRef := &rbacv1.RoleRef{
 		APIGroup: rbacv1.GroupName,
 		Kind:     clusterRoleKind,
-		Name:     "system:auth-delegator",
+		Name:     authDelegatorClusterRoleName,
 	}
 
 	return r.createOrUpdateClusterRoleBinding(ctx, binding, cr.Object, subjects, roleRef)
-}
-
-func isOpenShiftSSODisabled(cr *model.CryostatInstance) bool {
-	return cr.Spec.AuthorizationOptions != nil &&
-		cr.Spec.AuthorizationOptions.OpenShiftSSO != nil &&
-		cr.Spec.AuthorizationOptions.OpenShiftSSO.Disable != nil &&
-		*cr.Spec.AuthorizationOptions.OpenShiftSSO.Disable
-}
-
-func isBasicAuthEnabled(cr *model.CryostatInstance) bool {
-	return cr.Spec.AuthorizationOptions != nil &&
-		cr.Spec.AuthorizationOptions.BasicAuth != nil &&
-		cr.Spec.AuthorizationOptions.BasicAuth.SecretName != nil &&
-		cr.Spec.AuthorizationOptions.BasicAuth.Filename != nil
 }
 
 func (r *Reconciler) createOrUpdateServiceAccount(ctx context.Context, sa *corev1.ServiceAccount,
