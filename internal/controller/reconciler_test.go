@@ -117,7 +117,6 @@ func (c *controllerTest) commonBeforeEach() *cryostatTestInput {
 	}
 	t.objs = []ctrlclient.Object{
 		t.NewNamespace(),
-		t.NewApiServer(),
 	}
 	return t
 }
@@ -1846,28 +1845,13 @@ func (c *controllerTest) commonTests() {
 					Expect(link.Spec.NamespaceDashboard).To(Equal(expectedLink.Spec.NamespaceDashboard))
 				})
 			})
-			Context("with an existing application url in APIServer AdditionalCORSAllowedOrigins", func() {
-				BeforeEach(func() {
-					t.objs = []ctrlclient.Object{
-						t.NewApiServerWithApplicationURL(),
-						t.NewNamespace(),
-					}
-				})
-				It("should remove the application url", func() {
-					apiServer := &configv1.APIServer{}
-					err := t.Client.Get(context.Background(), types.NamespacedName{Name: "cluster"}, apiServer)
-					Expect(err).ToNot(HaveOccurred())
-					Expect(apiServer.Spec.AdditionalCORSAllowedOrigins).ToNot(ContainElement(fmt.Sprintf("https://%s\\.example\\.com", t.Name)))
-					Expect(apiServer.Spec.AdditionalCORSAllowedOrigins).To(ContainElement("https://an-existing-user-specified\\.allowed\\.origin\\.com"))
-				})
-			})
 			It("should add the finalizer", func() {
 				t.expectCryostatFinalizerPresent()
 			})
 			Context("with restricted SCC", func() {
 				BeforeEach(func() {
 					t.objs = []ctrlclient.Object{
-						t.NewCryostat().Object, t.NewNamespaceWithSCCSupGroups(), t.NewApiServer(),
+						t.NewCryostat().Object, t.NewNamespaceWithSCCSupGroups(),
 					}
 				})
 				It("should set fsGroup to value derived from namespace", func() {
@@ -1890,13 +1874,6 @@ func (c *controllerTest) commonTests() {
 						expectedLink := t.NewConsoleLink()
 						err := t.Client.Get(context.Background(), types.NamespacedName{Name: expectedLink.Name}, link)
 						Expect(kerrors.IsNotFound(err)).To(BeTrue())
-					})
-					It("should remove the application url from APIServer AdditionalCORSAllowedOrigins", func() {
-						apiServer := &configv1.APIServer{}
-						err := t.Client.Get(context.Background(), types.NamespacedName{Name: "cluster"}, apiServer)
-						Expect(err).ToNot(HaveOccurred())
-						Expect(apiServer.Spec.AdditionalCORSAllowedOrigins).ToNot(ContainElement(fmt.Sprintf("https://%s\\.example\\.com", t.Name)))
-						Expect(apiServer.Spec.AdditionalCORSAllowedOrigins).To(ContainElement("https://an-existing-user-specified\\.allowed\\.origin\\.com"))
 					})
 					It("should delete Cryostat", func() {
 						t.expectNoCryostat()
