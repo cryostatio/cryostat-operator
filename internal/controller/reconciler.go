@@ -119,9 +119,6 @@ const agentProxyImageTagEnv = "RELATED_IMAGE_AGENT_PROXY"
 // supplemental groups SCC annotation
 var supGroupRegexp = regexp.MustCompile(`^\d+`)
 
-// The canonical name of an APIServer instance
-const apiServerName = "cluster"
-
 // Reasons for Cryostat Conditions
 const (
 	reasonWaitingForCert         = "WaitingForCertificate"

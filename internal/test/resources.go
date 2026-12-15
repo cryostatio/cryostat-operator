@@ -27,7 +27,6 @@ import (
 	operatorv1beta2 "github.com/cryostatio/cryostat-operator/api/v1beta2"
 	"github.com/cryostatio/cryostat-operator/internal/controller/model"
 	"github.com/onsi/gomega"
-	configv1 "github.com/openshift/api/config/v1"
 	consolev1 "github.com/openshift/api/console/v1"
 	routev1 "github.com/openshift/api/route/v1"
 	securityv1 "github.com/openshift/api/security/v1"
@@ -5438,31 +5437,6 @@ func (r *TestResources) OtherConsoleLink() *consolev1.ConsoleLink {
 			Location: consolev1.HelpMenu,
 			NamespaceDashboard: &consolev1.NamespaceDashboardSpec{
 				Namespaces: []string{"other"},
-			},
-		},
-	}
-}
-
-func (r *TestResources) NewApiServer() *configv1.APIServer {
-	return &configv1.APIServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "cluster",
-		},
-		Spec: configv1.APIServerSpec{
-			AdditionalCORSAllowedOrigins: []string{"https://an-existing-user-specified\\.allowed\\.origin\\.com"},
-		},
-	}
-}
-
-func (r *TestResources) NewApiServerWithApplicationURL() *configv1.APIServer {
-	return &configv1.APIServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "cluster",
-		},
-		Spec: configv1.APIServerSpec{
-			AdditionalCORSAllowedOrigins: []string{
-				"https://an-existing-user-specified\\.allowed\\.origin\\.com",
-				fmt.Sprintf("https://%s.example.com", r.Name),
 			},
 		},
 	}
