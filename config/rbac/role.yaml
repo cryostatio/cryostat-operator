@@ -90,14 +90,6 @@ rules:
   - config.openshift.io
   resources:
   - apiservers
-  verbs:
-  - get
-  - list
-  - update
-  - watch
-- apiGroups:
-  - config.openshift.io
-  resources:
   - clusterversions
   verbs:
   - get
