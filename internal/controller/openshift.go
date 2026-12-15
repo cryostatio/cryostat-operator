@@ -17,17 +17,14 @@ package controller
 import (
 	"context"
 	"fmt"
-	"regexp"
 
 	"github.com/cryostatio/cryostat-operator/internal/controller/common"
 	"github.com/cryostatio/cryostat-operator/internal/controller/constants"
 	"github.com/cryostatio/cryostat-operator/internal/controller/model"
 	"github.com/go-logr/logr"
-	configv1 "github.com/openshift/api/config/v1"
 	consolev1 "github.com/openshift/api/console/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
@@ -35,12 +32,7 @@ func (r *Reconciler) reconcileOpenShift(ctx context.Context, cr *model.CryostatI
 	if !r.IsOpenShift {
 		return nil
 	}
-	err := r.reconcileConsoleLink(ctx, cr)
-	if err != nil {
-		return err
-	}
-	// Remove CORS modifications from previous operator versions
-	return r.deleteCorsAllowedOrigins(ctx, cr)
+	return r.reconcileConsoleLink(ctx, cr)
 }
 
 func (r *Reconciler) finalizeOpenShift(ctx context.Context, cr *model.CryostatInstance) error {
@@ -48,11 +40,7 @@ func (r *Reconciler) finalizeOpenShift(ctx context.Context, cr *model.CryostatIn
 		return nil
 	}
 	reqLogger := r.Log.WithValues("Request.Namespace", cr.InstallNamespace, "Request.Name", cr.Name)
-	err := r.deleteConsoleLink(ctx, r.newConsoleLink(cr), reqLogger)
-	if err != nil {
-		return err
-	}
-	return r.deleteCorsAllowedOrigins(ctx, cr)
+	return r.deleteConsoleLink(ctx, r.newConsoleLink(cr), reqLogger)
 }
 
 func (r *Reconciler) newConsoleLink(cr *model.CryostatInstance) *consolev1.ConsoleLink {
@@ -106,41 +94,5 @@ func (r *Reconciler) deleteConsoleLink(ctx context.Context, link *consolev1.Cons
 		return err
 	}
 	logger.Info("deleted ConsoleLink", "name", link.Name)
-	return nil
-}
-
-func (r *Reconciler) deleteCorsAllowedOrigins(ctx context.Context, cr *model.CryostatInstance) error {
-	reqLogger := r.Log.WithValues("Request.Namespace", cr.InstallNamespace, "Request.Name", cr.Name)
-
-	allowedOrigin := cr.Status.ApplicationURL
-	if len(allowedOrigin) == 0 {
-		reqLogger.Info("No Route to remove from APIServer config")
-		return nil
-	}
-
-	apiServer := &configv1.APIServer{}
-	err := r.Get(ctx, types.NamespacedName{Name: apiServerName}, apiServer)
-	if err != nil {
-		reqLogger.Error(err, "Failed to get APIServer config")
-		return err
-	}
-
-	allowedOriginAsRegex := regexp.QuoteMeta(allowedOrigin)
-
-	for i, origin := range apiServer.Spec.AdditionalCORSAllowedOrigins {
-		if origin == allowedOriginAsRegex {
-			apiServer.Spec.AdditionalCORSAllowedOrigins = append(
-				apiServer.Spec.AdditionalCORSAllowedOrigins[:i],
-				apiServer.Spec.AdditionalCORSAllowedOrigins[i+1:]...)
-			err = r.Update(ctx, apiServer)
-			if err != nil {
-				reqLogger.Error(err, "Failed to remove Cryostat origin from APIServer CORS allowed origins")
-				return err
-			}
-
-			reqLogger.Info("Removed from APIServer CORS allowed origins")
-			return nil
-		}
-	}
 	return nil
 }
