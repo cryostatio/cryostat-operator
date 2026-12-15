@@ -5222,7 +5222,7 @@ func (r *TestResources) clusterUniqueShortSuffix() string {
 	return fmt.Sprintf("%x", hash.Sum([]byte{}))
 }
 
-func (r *TestResources) NewClusterRoleBinding() *rbacv1.ClusterRoleBinding {
+func (r *TestResources) NewLegacyClusterRoleBinding() *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: r.getClusterUniqueName(),
@@ -5237,7 +5237,9 @@ func (r *TestResources) NewClusterRoleBinding() *rbacv1.ClusterRoleBinding {
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: "rbac.authorization.k8s.io",
 			Kind:     "ClusterRole",
-			Name:     "cryostat-operator-cryostat",
+			// Legacy custom role, retained here only so this helper can match
+			// (and assert cleanup of) bindings left over from older versions.
+			Name: "cryostat-operator-cryostat",
 		},
 	}
 }
@@ -5261,7 +5263,7 @@ func (r *TestResources) OtherClusterRoleBinding() *rbacv1.ClusterRoleBinding {
 				Name: "also-not-cryostat",
 			},
 		},
-		RoleRef: r.NewClusterRoleBinding().RoleRef,
+		RoleRef: r.NewLegacyClusterRoleBinding().RoleRef,
 	}
 }
 

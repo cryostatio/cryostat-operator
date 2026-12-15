@@ -6,7 +6,6 @@ resources:
 - cluster_role_binding.yaml
 - role_binding.yaml
 - service_account.yaml
-- cryostat_role.yaml
 - cryostat_namespaced_role.yaml
 - oauth_client.yaml
 - leader_election_role.yaml
