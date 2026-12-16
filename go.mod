@@ -8,9 +8,9 @@ require (
 	github.com/onsi/ginkgo v1.14.1
 	github.com/onsi/gomega v1.10.2
 	github.com/openshift/api v3.9.0+incompatible
-	k8s.io/api v0.19.2
-	k8s.io/apimachinery v0.19.2
-	k8s.io/client-go v0.19.2
+	k8s.io/api v0.19.6
+	k8s.io/apimachinery v0.19.6
+	k8s.io/client-go v0.19.6
 	sigs.k8s.io/controller-runtime v0.7.2
 )
 
@@ -18,6 +18,7 @@ replace github.com/openshift/api => github.com/openshift/api v0.0.0-202006182026
 
 // Fix for CVE-2020-26160, revisit when upgrading client-go
 require github.com/golang-jwt/jwt v3.2.2+incompatible // indirect
+
 replace github.com/dgrijalva/jwt-go => github.com/golang-jwt/jwt v3.2.1+incompatible
 
 // Fix for CVE-2021-3121, revisit when upgrading client-go
