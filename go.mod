@@ -1,6 +1,6 @@
 module github.com/cryostatio/cryostat-operator
 
-go 1.20
+go 1.23.0
 
 require (
 	github.com/blang/semver/v4 v4.0.0
@@ -54,7 +54,7 @@ require (
 	go.uber.org/multierr v1.6.0 // indirect
 	go.uber.org/zap v1.24.0 // indirect
 	golang.org/x/net v0.17.0 // indirect
-	golang.org/x/oauth2 v0.4.0 // indirect
+	golang.org/x/oauth2 v0.27.0 // indirect
 	golang.org/x/sys v0.13.0 // indirect
 	golang.org/x/term v0.13.0 // indirect
 	golang.org/x/text v0.13.0 // indirect
