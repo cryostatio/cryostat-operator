@@ -13,9 +13,11 @@
     ":gomod",
     "github>cryostatio/cryostat//.github/renovate/release-branch/lockdown",
     "github>cryostatio/cryostat//.github/renovate/release-branch/default(gomod)",
-    "github>cryostatio/cryostat//.github/renovate/release-branch/default(dockerfile)"
+    "github>cryostatio/cryostat//.github/renovate/release-branch/default(dockerfile)",
+    "security:gomodIndirectSecurityUpdates"
   ],
   "baseBranchPatterns": ["main", "/^cryostat-v.*/"],
+  "osvVulnerabilityAlerts": true,
   "reviewersFromCodeOwners": true,
   "labels": [
     "dependencies",
