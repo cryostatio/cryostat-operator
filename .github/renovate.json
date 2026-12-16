@@ -17,6 +17,7 @@
     "security:gomodIndirectSecurityUpdates"
   ],
   "baseBranchPatterns": ["main", "/^cryostat-v.*/"],
+  "osvVulnerabilityAlerts": true,
   "reviewersFromCodeOwners": true,
   "labels": [
     "dependencies",
