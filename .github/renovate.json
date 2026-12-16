@@ -11,9 +11,13 @@
     ":separateMultipleMinorReleases",
     ":separatePatchReleases",
     ":gomod",
+<<<<<<< Updated upstream
     "github>cryostatio/cryostat//.github/renovate/release-branch/lockdown",
     "github>cryostatio/cryostat//.github/renovate/release-branch/default(gomod)",
     "github>cryostatio/cryostat//.github/renovate/release-branch/default(dockerfile)"
+=======
+    "security:gomodIndirectSecurityUpdates"
+>>>>>>> Stashed changes
   ],
   "baseBranchPatterns": ["main", "/^cryostat-v.*/"],
   "reviewersFromCodeOwners": true,
